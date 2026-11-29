@@ -37,7 +37,7 @@ through the shared Storage client.
 graph TD
     subgraph Clients
         C1[StorageClient shared SDK - M2M] --> H[Handlers]
-        C2[Admin RFW UI] --> H
+        C2[Admin SDUI UI] --> H
         C3[Browser with signed URL] --> S[Signed URL handler]
     end
     subgraph Storage service

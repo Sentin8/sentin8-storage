@@ -3,7 +3,7 @@
 // SPDX-FileCopyrightText: Copyright Contributors to the Sentin8:Storage
 // SPDX-License-Identifier: Apache-2.0
 
-//! Sentin8:Storage Admin UI handlers - RFW definitions.
+//! Sentin8:Storage Admin UI handlers - SDUI definitions.
 //! Served from `GET /v1/admin/ui/{page}`, rendered by Sentin8:Dash at runtime.
 
 use crate::handlers::AppState;
@@ -12,9 +12,9 @@ use axum::{
     http::HeaderMap,
     Json,
 };
-use sentin8::rfw::page::*;
-use sentin8::rfw::response::AdminUiResponse;
-use sentin8::rfw::widget::*;
+use sentin8::sdui::page::*;
+use sentin8::sdui::response::AdminUiResponse;
+use sentin8::sdui::widget::*;
 use serde::Deserialize;
 
 use axum::http::StatusCode;
@@ -116,11 +116,11 @@ fn resolve_env_id(
     get,
     path = "/v1/admin/ui/{page}",
     params(
-        ("page" = String, Path, description = "RFW page name"),
+        ("page" = String, Path, description = "SDUI page name"),
         ("target_env_id" = String, Query, description = "Target env (RLS context)")
     ),
     responses(
-        (status = 200, description = "RFW page definition (rendered by Sentin8:Dash)", body = sentin8::rfw::AdminUiResponse),
+        (status = 200, description = "SDUI page definition (rendered by Sentin8:Dash)", body = sentin8::sdui::AdminUiResponse),
         (status = 403, description = "Caller lacks a storage read/admin scope"),
         (status = 404, description = "Unknown page"),
     ),
@@ -142,7 +142,7 @@ pub async fn get_admin_ui(
         "sentin8:sys:env:admin",
     ])?;
     // Authorization still resolves+validates the effective env (
-    // cross-env rule); the RFW definitions themselves are tenant-agnostic -
+    // cross-env rule); the SDUI definitions themselves are tenant-agnostic -
     // business params only, the Dash client supplies target_env_id.
     let _ = resolve_env_id(&headers, &q, &a)?;
     let def = match page.as_str() {
@@ -162,7 +162,7 @@ pub async fn get_admin_ui(
             ]))
             .build(),
         "buckets/new" => AdminPage::new("Create Bucket")
-            .widget(RemoteWidget::Form(WidgetForm {
+            .widget(SduiWidget::Form(WidgetForm {
                 fields: vec![
                     WidgetFormField {
                         key: "name".into(),
@@ -191,7 +191,7 @@ pub async fn get_admin_ui(
             } else {
                 page.strip_prefix("buckets/").unwrap_or("")
             };
- // RFW data endpoints carry ONLY business params - the Dash
+ // SDUI data endpoints carry ONLY business params - the Dash
  // ApiClient appends target_env_id to every proxied request
  // (apps/dash/lib/services.dart _buildUrl); embedding it here
  // too duplicates the param and serde rejects the query with
@@ -200,7 +200,7 @@ pub async fn get_admin_ui(
  // Upload form - shown inline on the bucket detail page AND on the
  // dedicated upload page. On the bucket detail page, it appears
  // above the objects table.
-            let upload_form = RemoteWidget::Form(WidgetForm {
+            let upload_form = SduiWidget::Form(WidgetForm {
                 fields: vec![
                     WidgetFormField {
                         key: "bucket".into(),
@@ -262,7 +262,7 @@ pub async fn get_admin_ui(
             .build(),
  // ── Policy Studio - shared page
  // constructors; the guard guarantees `Some` ( dispatch).
-        p if sentin8::rfw::policy_page("sentin8:storage", p).is_some() => sentin8::rfw
+        p if sentin8::sdui::policy_page("sentin8:storage", p).is_some() => sentin8::sdui
             ::policy_page("sentin8:storage", p)
             .expect("policy_page checked in guard")
             .build(),
@@ -280,7 +280,7 @@ pub async fn get_admin_ui(
         ("target_env_id" = String, Query, description = "Target env (RLS context)")
     ),
     responses(
-        (status = 200, description = "The resource's rows for the RFW table", body = sentin8::rfw::policy_pages::AdminDataRows),
+        (status = 200, description = "The resource's rows for the SDUI table", body = sentin8::sdui::policy_pages::AdminDataRows),
         (status = 403, description = "Caller lacks a storage read/admin scope"),
         (status = 404, description = "Unknown resource"),
     ),
@@ -333,7 +333,7 @@ pub async fn get_admin_data(
         }
         "buckets/objects" => {
             // List objects in a bucket - bucket name from query param.
-            // The RFW data_endpoint includes ?bucket={id}&target_env_id=...
+            // The SDUI data_endpoint includes ?bucket={id}&target_env_id=...
             // But the admin data endpoint only gets the resource path.
             // We list all objects under the storage base scope.
             let base = storage_base(&state.pool, &env_id).await?;
@@ -366,7 +366,7 @@ pub async fn get_admin_data(
     path = "/v1/admin/buckets",
     params(("target_env_id" = String, Query, description = "Target env (RLS context)")),
     responses(
-        (status = 200, description = "Bucket names + object counts", body = sentin8::rfw::policy_pages::AdminDataRows),
+        (status = 200, description = "Bucket names + object counts", body = sentin8::sdui::policy_pages::AdminDataRows),
     ),
     security(("sentin8:storage:read" = [])),
     tag = "admin-ui",
@@ -425,7 +425,7 @@ pub struct BucketObjectsQuery {
         ("target_env_id" = String, Query, description = "Target env (RLS context)")
     ),
     responses(
-        (status = 200, description = "Objects in the bucket", body = sentin8::rfw::policy_pages::AdminDataRows),
+        (status = 200, description = "Objects in the bucket", body = sentin8::sdui::policy_pages::AdminDataRows),
         (status = 404, description = "Unknown bucket"),
     ),
     security(("sentin8:storage:read" = [])),
@@ -483,7 +483,7 @@ pub struct UploadFileRequest {
     params(("target_env_id" = String, Query, description = "Target env (RLS context)")),
     request_body = UploadFileRequest,
     responses(
-        (status = 200, description = "File stored (multipart or JSON body per the RFW form)", body = sentin8::rfw::policy_pages::AdminRedirectAck),
+        (status = 200, description = "File stored (multipart or JSON body per the SDUI form)", body = sentin8::sdui::policy_pages::AdminRedirectAck),
     ),
     security(("sentin8:storage:write" = [])),
     tag = "admin-ui",
@@ -541,7 +541,7 @@ pub struct CreateBucketRequest {
 }
 
 /// `POST /v1/admin/buckets` - create a bucket by placing a `.keep` marker
-/// object at the bucket path. Returns an RFW redirect to the buckets list.
+/// object at the bucket path. Returns an SDUI redirect to the buckets list.
 /// Create bucket.
 #[utoipa::path(
     post,
@@ -549,7 +549,7 @@ pub struct CreateBucketRequest {
     params(("target_env_id" = String, Query, description = "Target env (RLS context)")),
     request_body = CreateBucketRequest,
     responses(
-        (status = 200, description = "Bucket created (.keep marker written)", body = sentin8::rfw::policy_pages::AdminRedirectAck),
+        (status = 200, description = "Bucket created (.keep marker written)", body = sentin8::sdui::policy_pages::AdminRedirectAck),
     ),
     security(("sentin8:storage:write" = [])),
     tag = "admin-ui",
@@ -618,7 +618,7 @@ pub struct DeleteBucketRequest {
         ("target_env_id" = String, Query, description = "Target env (RLS context)")
     ),
     responses(
-        (status = 200, description = "Bucket deleted with all objects", body = sentin8::rfw::policy_pages::AdminRedirectAck),
+        (status = 200, description = "Bucket deleted with all objects", body = sentin8::sdui::policy_pages::AdminRedirectAck),
         (status = 404, description = "Unknown bucket"),
     ),
     security(("sentin8:storage:write" = [])),
@@ -846,8 +846,8 @@ fn table_with_actions(
     columns: Vec<WidgetDataTableColumn>,
     endpoint: &str,
     row_actions: Vec<WidgetButton>,
-) -> RemoteWidget {
-    RemoteWidget::DataTable(WidgetDataTable {
+) -> SduiWidget {
+    SduiWidget::DataTable(WidgetDataTable {
         columns,
         data_endpoint: endpoint.into(),
         sortable: true,
@@ -876,11 +876,11 @@ fn row_action_post(label: &str, endpoint: &str) -> WidgetButton {
         icon: None,
     }
 }
-fn card(title: &str, body: &str) -> RemoteWidget {
-    RemoteWidget::Card(WidgetCard {
+fn card(title: &str, body: &str) -> SduiWidget {
+    SduiWidget::Card(WidgetCard {
         title: Some(title.into()),
         subtitle: None,
-        children: vec![RemoteWidget::Text(WidgetText {
+        children: vec![SduiWidget::Text(WidgetText {
             text: body.into(),
             text_type: WidgetTextType::Body,
             align: TextAlign::Left,
