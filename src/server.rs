@@ -7,10 +7,23 @@
 
 use std::sync::Arc;
 
+use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post};
 
 use crate::handlers::{self, AppState};
 use crate::storage::{LocalFsAdapter, StorageAdapter};
+
+/// The body-size cap for object uploads (weight artifacts, media, archives
+/// are legitimately large). Operator-tunable via
+/// `SENTIN8_STORAGE_MAX_OBJECT_BYTES`; default 8 GiB. Non-object routes
+/// keep axum's 2 MiB default as a safety net.
+fn object_body_limit() -> usize {
+    std::env::var("SENTIN8_STORAGE_MAX_OBJECT_BYTES")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(8 * 1024 * 1024 * 1024)
+}
 
 /// Build state.
 pub async fn build_state(
@@ -111,19 +124,28 @@ pub fn routes(
         // POST /v1/.../objects/<path>/sign-upload → sign_upload
         // POST /v1/.../objects/<path> → copy_object or move_object
         // (only if last segment is /copy or /move)
+        //
+        // Object uploads are legitimately large (model weight artifacts,
+        // media, archives), so the object routes carry an explicit body
+        // cap instead of axum's 2 MiB default; every OTHER route keeps the
+        // small default as a safety net. The cap is operator-tunable via
+        // SENTIN8_STORAGE_MAX_OBJECT_BYTES (default 8 GiB).
         .route(
             "/v1/storage/objects/{*object_path}",
             get(handlers::get_object)
                 .put(handlers::put_object)
                 .head(handlers::head_object)
                 .delete(handlers::delete_object)
-                .post(handlers::object_action),
+                .post(handlers::object_action)
+                .layer(DefaultBodyLimit::max(object_body_limit())),
         )
         .route("/v1/storage/objects", get(handlers::list_objects))
         // Signed URL serving - GET for read tokens, PUT for upload tokens.
         .route(
             "/v1/storage/signed/{token}",
-            get(handlers::serve_signed).put(handlers::upload_signed),
+            get(handlers::serve_signed)
+                .put(handlers::upload_signed)
+                .layer(DefaultBodyLimit::max(object_body_limit())),
         )
         // Public read - env-scoped (env_id from path for public access)
         .route(
