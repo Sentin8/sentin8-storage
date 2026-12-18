@@ -178,7 +178,7 @@ pub async fn put_object(
     );
     let content_type = "application/octet-stream".to_string();
     // Idempotent PUT: content-addressed callers
-    // (email8 blobs, etc.) may short-circuit when the object already
+    // (example blobs, etc.) may short-circuit when the object already
     // exists - `If-None-Match: *` or the `X-If-Absent: true` hint
     // skip the payload write entirely (dedup fast path). A mismatched
     // existing object is NOT verified byte-for-byte (content-addressed
