@@ -4,7 +4,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- Sentin8:Storage - object storage service.
--- Sentin8:Storage stores WASM binaries (Sentin8:Func), statements (Example:Ledger), and other large
+-- Sentin8:Storage stores WASM binaries (Sentin8:Func), statements (a ledger service), and other large
 -- binary payloads. It does not currently own any PostgreSQL tables - all
 -- object metadata lives in the owning service's tables (e.g. sentin8_func_modules,
 -- example_ledger_statements) and the binary content is referenced by sentin8_storage_path /
