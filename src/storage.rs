@@ -95,8 +95,18 @@ impl SignedUrlCodec {
             .decode(payload_b64)
             .map_err(|_| "invalid token encoding")?;
         let payload = String::from_utf8(payload).map_err(|_| "invalid token encoding")?;
-        let expected = self.sign(&payload);
-        if sig != expected {
+        // Constant-time HMAC verification: a byte-wise `!=` on the
+        // encoded signature leaks timing through the MAC comparison.
+        use hmac::{Hmac, Mac};
+        use sha2::Sha256;
+        let mut mac =
+            <Hmac<Sha256> as Mac>::new_from_slice(&self.key).expect("HMAC accepts any key length");
+        mac.update(payload.as_bytes());
+        let expected = mac.finalize().into_bytes();
+        let presented = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(sig)
+            .map_err(|_| "token signature mismatch".to_string())?;
+        if presented.len() != expected.len() || presented.as_slice() != &expected[..] {
             return Err("token signature mismatch".into());
         }
         let parts: Vec<&str> = payload.splitn(3, '|').collect();
