@@ -73,10 +73,11 @@ pub struct TargetEnvQuery {
     target_env_id: Option<String>,
 }
 
-/// Resolve the effective env and authorize it ( - cross-env access is
-/// validated at the authorization layer): if the resolved env differs from
-/// the token env, the caller must be a platform admin (`sentin8:sys:admin`) or hold
-/// an env-admin scope for the target env. Otherwise 403.
+/// Resolve the effective env and authorize it (hardening §3.23.4): a
+/// cross-env target is admitted only by the shared rule - own env,
+/// platform admin, enrolled certificate workload, or a delegated token
+/// minted for the target env. A scope on the token alone never crosses an
+/// env boundary.
 fn resolve_env_id(
     headers: &HeaderMap,
     query: &TargetEnvQuery,
@@ -95,17 +96,11 @@ fn resolve_env_id(
     let token_env = a.env_id();
     match requested {
         Some(env) if env != token_env => {
-            if a.has_scope("sentin8:sys:admin")
-                || a.has_scope("sentin8:sys:env:admin")
-                || a.has_scope("sentin8:sys:org:admin")
-            {
-                Ok(env.to_string())
-            } else {
-                Err((
-                    StatusCode::FORBIDDEN,
-                    "caller has no role in the target environment".into(),
-                ))
-            }
+            // Cross-env authority (hardening §3.23.4): the shared rule - own
+            // env, platform admin, enrolled certificate workload, or a
+            // delegated token minted for the target env.
+            a.authorize_target_env(env)?;
+            Ok(env.to_string())
         }
         _ => Ok(token_env.to_string()),
     }
