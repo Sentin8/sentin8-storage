@@ -289,7 +289,8 @@ graph LR
    transaction on one connection.
 3. **Signed URLs are token-embedded** (not path-embedded), HMAC-tamper-
    proof, method-scoped, expiry-checked before IO, and verified with the
-   MAC's constant-time check; unsigned legacy tokens rejected.
+   MAC's constant-time check (`Hmac::verify_slice` - no hand-written byte
+   comparison); unsigned legacy tokens rejected.
 4. **Dedup semantics opt-in**: a dedup hit never verifies bytes - safe
    because keys are content-addressed by callers who opt in.
 5. **Public reads are image-only** (extension allowlist) - arbitrary
