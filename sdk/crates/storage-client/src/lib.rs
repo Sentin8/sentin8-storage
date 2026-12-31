@@ -41,7 +41,16 @@ pub struct StorageClient {
     /// Trimmed base URL of the Storage server.
     base_url: String,
     /// mTLS transport (presents the workload certificate on every call).
+    /// Bounded (10s total) - control and metadata calls only.
     http: Sentin8HttpClient,
+    /// mTLS transport WITHOUT a total request timeout (connect timeout
+    /// only), for object payloads. reqwest's client-level timeout covers
+    /// the whole body stream, so a multi-GB weight artifact (the 9 GB
+    /// reference model downloads in ~35s) is aborted mid-body by the
+    /// bounded client and surfaces "error decoding response body". Same
+    /// pairing as the Bus client's SSE transport (design `sentin8-storage`
+    /// DESIGN.md §5).
+    streaming_http: Sentin8HttpClient,
 }
 
 impl StorageClient {
@@ -65,9 +74,14 @@ impl StorageClient {
         let http = sentin8_middleware::mtls::build_mtls_client(&mtls)
             .map(Sentin8HttpClient::from_client)
             .map_err(|e| StorageError::Http(e.to_string()))?;
+        let streaming_http =
+            sentin8_middleware::mtls::build_mtls_streaming_client(&mtls)
+                .map(Sentin8HttpClient::from_client)
+                .map_err(|e| StorageError::Http(e.to_string()))?;
         Ok(Self {
             base_url: base_url.into().trim_end_matches('/').to_string(),
             http,
+            streaming_http,
         })
     }
 
@@ -80,6 +94,7 @@ impl StorageClient {
         Self {
             base_url: base_url.into().trim_end_matches('/').to_string(),
             http: Sentin8HttpClient::new(),
+            streaming_http: Sentin8HttpClient::new_streaming(),
         }
     }
 
@@ -92,6 +107,7 @@ impl StorageClient {
         Self {
             base_url: base_url.into().trim_end_matches('/').to_string(),
             http: Sentin8HttpClient::new(),
+            streaming_http: Sentin8HttpClient::new_streaming(),
         }
     }
 
@@ -111,7 +127,7 @@ impl StorageClient {
         // env_id is resolved server-side from the TLS-injected identity context.
         let url = self.url(&format!("/v1/storage/objects/{object_path}"));
         let resp = self
-            .http
+            .streaming_http
             .put(url)
             .header("Content-Type", content_type)
             .body(data)
@@ -168,7 +184,7 @@ impl StorageClient {
     ) -> Result<bool, StorageError> {
         let url = self.url(&format!("/v1/storage/objects/{object_path}"));
         let resp = self
-            .http
+            .streaming_http
             .put(url)
             .header("Content-Type", content_type)
             .header("X-If-Absent", "true")
@@ -190,6 +206,9 @@ impl StorageClient {
     }
 
     /// Download bytes from the environment namespace.
+    ///
+    /// Rides the streaming transport: a weight artifact is multi-GB and
+    /// takes longer than the bounded client's total timeout (DESIGN.md §5).
     pub async fn get(
         &self,
         _org_id: &str,
@@ -199,7 +218,7 @@ impl StorageClient {
         // env_id is resolved server-side from the TLS-injected identity context.
         let url = self.url(&format!("/v1/storage/objects/{object_path}"));
         let resp = self
-            .http
+            .streaming_http
             .get(url)
             .send()
             .await

@@ -15,14 +15,43 @@ use crate::storage::{LocalFsAdapter, StorageAdapter};
 
 /// The body-size cap for object uploads (weight artifacts, media, archives
 /// are legitimately large). Operator-tunable via
-/// `SENTIN8_STORAGE_MAX_OBJECT_BYTES`; default 8 GiB. Non-object routes
-/// keep axum's 2 MiB default as a safety net.
+/// `SENTIN8_STORAGE_MAX_OBJECT_BYTES`; default 16 GiB so a full-precision
+/// or large instruct model weight file fits without a per-host override.
+/// Non-object routes keep axum's 2 MiB default as a safety net.
+/// DESIGN.md §8 invariant 10.
+pub(crate) const DEFAULT_OBJECT_BODY_LIMIT: usize = 16 * 1024 * 1024 * 1024;
+
+/// Resolve an operator override for [`DEFAULT_OBJECT_BODY_LIMIT`].
 fn object_body_limit() -> usize {
-    std::env::var("SENTIN8_STORAGE_MAX_OBJECT_BYTES")
-        .ok()
-        .and_then(|s| s.parse::<usize>().ok())
+    object_body_limit_from(std::env::var("SENTIN8_STORAGE_MAX_OBJECT_BYTES").ok().as_deref())
+}
+
+/// Pure resolution of an optional `SENTIN8_STORAGE_MAX_OBJECT_BYTES` value
+/// against [`DEFAULT_OBJECT_BODY_LIMIT`]: absent, unparseable, or non-positive
+/// values fall back to the default.
+fn object_body_limit_from(raw: Option<&str>) -> usize {
+    raw.and_then(|s| s.parse::<usize>().ok())
         .filter(|n| *n > 0)
-        .unwrap_or(8 * 1024 * 1024 * 1024)
+        .unwrap_or(DEFAULT_OBJECT_BODY_LIMIT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A model weight artifact larger than the historical 8 GiB cap must fit
+    /// the default; an explicit positive override wins; bad values fall back.
+    #[test]
+    fn object_body_limit_resolution() {
+        assert_eq!(object_body_limit_from(None), DEFAULT_OBJECT_BODY_LIMIT);
+        assert!(DEFAULT_OBJECT_BODY_LIMIT >= 9_000_000_000);
+        assert_eq!(object_body_limit_from(Some("1024")), 1024);
+        assert_eq!(object_body_limit_from(Some("0")), DEFAULT_OBJECT_BODY_LIMIT);
+        assert_eq!(
+            object_body_limit_from(Some("not-a-number")),
+            DEFAULT_OBJECT_BODY_LIMIT
+        );
+    }
 }
 
 /// Build state.
@@ -129,7 +158,7 @@ pub fn routes(
         // media, archives), so the object routes carry an explicit body
         // cap instead of axum's 2 MiB default; every OTHER route keeps the
         // small default as a safety net. The cap is operator-tunable via
-        // SENTIN8_STORAGE_MAX_OBJECT_BYTES (default 8 GiB).
+        // SENTIN8_STORAGE_MAX_OBJECT_BYTES (default 16 GiB).
         .route(
             "/v1/storage/objects/{*object_path}",
             get(handlers::get_object)

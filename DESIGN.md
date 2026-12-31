@@ -222,6 +222,19 @@ move both emit `moved`.
 - **Path safety**: component-level traversal rejection pre-IO +
   canonicalize-deepest-existing + `starts_with(root)` containment -
   symlink escapes rejected.
+- **Large-object reads use the streaming transport, never the bounded
+  client.** `Sentin8HttpClient`'s mTLS variant carries a 10s TOTAL
+  request timeout (BOUNDED-OUTBOUND - a stalled outbound call must never
+  hang a boot path), and reqwest's client-level timeout covers the whole
+  body stream. A weight artifact is legitimately multi-GB: the 9 GB
+  reference model downloads in ~35s, so the bounded client aborts the
+  body and surfaces "error decoding response body". `StorageClient`
+  therefore holds TWO transports on the same workload identity - the
+  bounded `http` for control/metadata calls and `streaming_http`
+  (`build_mtls_streaming_client`, connect timeout only) for `get()`,
+  mirroring the Bus client's SSE pair. The server side is unchanged: the
+  upload cap (`SENTIN8_STORAGE_MAX_OBJECT_BYTES`, 16 GiB default, §8
+  invariant 10) already admits the artifact.
 - **Audit journaling**: lifecycle events carry the publisher token +
   subject; `audit_journal` exists but is unwired in this service.
 - **Graceful drain / TLS posture**: shell-owned (PQ provider, pool cap,
@@ -305,6 +318,11 @@ graph LR
    call-site stability).
 9. No `unsafe` code; the FS adapter is the only IO surface (adapter
    trait isolates future backends).
+10. **Object size is operator-capped, not unlimited.** The object
+    routes carry a body limit (`SENTIN8_STORAGE_MAX_OBJECT_BYTES`, 16 GiB
+    default) sized for a large instruction-model weight artifact; the
+    limit stays an env knob so an operator can raise or lower it per host
+    without a code change.
 
 
 **Cross-env tenancy (hardening §3.23.4).** A caller-supplied `target_env_id`
